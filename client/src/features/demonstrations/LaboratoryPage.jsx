@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, AlertCircle, Check, Clock3, LoaderCircle, Play, RefreshCw, ShieldAlert } from 'lucide-react';
-import { requestJson } from '../../shared/api/apiClient.js';
+import { requestJson, setLabCredentials } from '../../shared/api/apiClient.js';
 import styles from './LaboratoryPage.module.css';
 
 const time = new Intl.DateTimeFormat('es-EC', { dateStyle: 'medium', timeStyle: 'medium' });
@@ -16,6 +16,9 @@ export default function LaboratoryPage() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [orderId, setOrderId] = useState('');
+  const [labUsername, setLabUsername] = useState('');
+  const [labPassword, setLabPassword] = useState('');
+  const [credentialsSet, setCredentialsSet] = useState(false);
 
   const refresh = useCallback(async () => {
     setError('');
@@ -56,6 +59,24 @@ export default function LaboratoryPage() {
     finally { setBusy(''); }
   }
 
+  async function configureCredentials(event) {
+    event.preventDefault();
+    setLabCredentials(labUsername, labPassword);
+    setCredentialsSet(Boolean(labUsername && labPassword));
+    setLabPassword('');
+    await refresh();
+  }
+
+  function changeLabUsername(username) {
+    if (username !== labUsername) {
+      setLabCredentials('', '');
+      setCredentialsSet(false);
+      setLabPassword('');
+      setError('');
+    }
+    setLabUsername(username);
+  }
+
   const byId = Object.fromEntries(scenarios.map((scenario) => [scenario.id, scenario]));
   return <section className={styles.page} aria-labelledby="lab-title">
     <header className={styles.header}>
@@ -63,6 +84,13 @@ export default function LaboratoryPage() {
       <button className={styles.refresh} type="button" onClick={refresh} disabled={Boolean(busy)}><RefreshCw size={16}/> Actualizar estado</button>
     </header>
     <div className={styles.demoBanner}><ShieldAlert size={20}/><div><strong>Modo demo local · sin cobros reales</strong><span>Los escenarios escriben órdenes de laboratorio y usan el simulador HTTP local. Actor de auditoría: DEMO_OPERATOR.</span></div></div>
+    <form className={styles.credentials} onSubmit={configureCredentials} aria-label="Credenciales del laboratorio">
+      <label htmlFor="lab-username">Usuario</label><input id="lab-username" autoComplete="username" value={labUsername} onChange={(event) => changeLabUsername(event.target.value)} required/>
+      <label htmlFor="lab-password">Contraseña</label><input id="lab-password" type="password" autoComplete="current-password" value={labPassword} onChange={(event) => setLabPassword(event.target.value)} required/>
+      <button className={styles.refresh} type="submit">{credentialsSet ? 'Actualizar acceso' : 'Conectar'}</button>
+      {credentialsSet && <button className={styles.clearCredentials} type="button" onClick={() => { setLabCredentials('', ''); setCredentialsSet(false); setLabUsername(''); setLabPassword(''); setScenarios([]); setStatus(null); }}>Cerrar acceso</button>}
+      <span className={styles.credentialsNote}>Las credenciales se mantienen solo en memoria durante esta sesión de página. El rol operador es necesario para ejecutar escenarios.</span>
+    </form>
     {error && <div className={styles.error} role="alert"><AlertCircle size={18}/>{error}</div>}
     <section className={styles.stateBar} aria-label="Estado de servicios">
       <div><span>Simulador</span><strong>{status ? (status.simulator.available ? 'Disponible' : 'No disponible') : 'Conectando…'}</strong><small>{status ? `${status.simulator.callCount} llamadas · ${status.simulator.failuresRemaining} fallos inyectados` : ''}</small></div>

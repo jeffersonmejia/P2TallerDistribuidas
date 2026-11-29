@@ -96,7 +96,7 @@ class PaymentFlowHttpIntegrationTest {
         assertThat(SIMULATOR.calls.get()).isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from \"Payments\" where \"order_id\"=?", Integer.class, order.id())).isEqualTo(1);
         assertThat(status()).isEqualTo("completed");
-        assertThat(jdbc.queryForObject("select count(*) from \"Audit_Events\" where \"order_id\"=? and \"action\"='PAYMENT_ATTEMPT' and \"result\"='REJECTED' and \"operation_key\"=?", Integer.class, order.id(), operationKey)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from \"Audit_Events\" where \"order_id\"=? and \"action\"='PAYMENT_ATTEMPT' and \"result\"='FAILED' and \"operation_key\"=?", Integer.class, order.id(), operationKey)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from \"Audit_Events\" where \"order_id\"=? and \"action\"='PAYMENT_ATTEMPT' and \"result\"='CONFIRMED' and \"operation_key\"=? and \"correlation_id\"=?", Integer.class, order.id(), operationKey, correlation)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from \"Audit_Events\" where \"order_id\"=? and \"action\"='ORDER_COMPLETED' and \"result\"='COMMITTED'", Integer.class, order.id())).isEqualTo(1);
     }

@@ -1,79 +1,65 @@
-# AGENTS.md — Restaurant DBMS
+# Agent Instructions — Restaurant DBMS
 
-## Misión y autoridad
-Implementar una aplicación académica para demostrar SOLID, Proxy, Observer, Adapter, Circuit Breaker, ACID, transacciones, concurrencia y manejo de fallos con PostgreSQL. Este documento aplica a todos los agentes y worktrees. Las instrucciones específicas de `01_FOUNDATION.md` a `04_VALIDATION.md` detallan las entregas; no reemplazan estas reglas.
+## Purpose and communication
 
-## Alcance invariable
-- Backend: Java 25, Spring Boot, Spring Data JPA/Hibernate, PostgreSQL, Flyway.
-- Frontend: React + Vite, Material Design 3, CSS Modules; interfaz en español y código en inglés.
-- Arquitectura: **features primero**, y dentro de cada feature `domain/`, `application/`, `infrastructure/`, `presentation/` según necesidad; hexagonal mediante puertos y adaptadores.
-- Docker Compose ejecuta **solo PostgreSQL**. Backend, frontend y simulador HTTP de pagos se ejecutan localmente, con instrucciones reproducibles.
-- No hay login; se usa identificador fijo `DEMO_OPERATOR` solo para auditoría académica. No atribuirle propiedades de autenticación.
-- CRUD completo de órdenes, consultas de clientes y menú, operación pendiente → edición → pago → completada; cancelación lógica previa al pago.
-- Proveedor HTTP simulado sin cobros reales, auditoría persistente; panel de pruebas individuales y suite automatizada.
-- Scripts SQL originales conservados sin cambios; adaptaciones en migraciones adicionales y documentadas.
-- Sin módulos adicionales de inventario, reservas, contabilidad, JWT, mensajería externa o infraestructura no requerida.
+- Implement and maintain this academic restaurant-order application and its demonstrations of SOLID, Proxy, Observer, Adapter, Circuit Breaker, ACID transactions, concurrency, PostgreSQL persistence, and error handling.
+- The user is responsible for the academic report. Work on application code and code-adjacent files only; do not draft the report, analysis answers, evidence matrix, screenshots, or submission narrative. Share factual implementation and verification results in the conversation for the user to use in their report.
+- Communicate with the user in Spanish. Write source code, identifiers, comments, README content, technical documentation, and commit messages in English. User-facing application text and API error messages remain in Spanish.
+- Do not claim a feature or scenario works unless it has been implemented and verified. Do not fabricate test results, logs, database state, screenshots, deployments, or authorization.
 
-## Contratos funcionales
-- Confirmar pago solo para orden pendiente, con al menos un ítem y total recalculado en backend usando `BigDecimal`.
-- Un pago confirmado por orden. La concurrencia debe impedir doble confirmación mediante bloqueo transaccional sobre la misma orden y restricción única persistente.
-- La cancelación no borra filas: cambia el estado a cancelada y bloquea pagos o modificaciones posteriores. No se altera una orden completada.
-- La autorización HTTP simulada no equivale a un pago real. Debe ser idempotente por clave de operación. No sostener una transacción SQL abierta durante llamadas HTTP de larga duración; validar nuevamente bajo bloqueo antes de guardar.
-- Error inyectado **después de escribir orden y detalle/pago y antes del commit** para evidenciar ROLLBACK de una transacción real; no confundir con una validación previa sin escrituras.
-- Eventos de orden completada se emiten **después del commit**. El audit trail de intentos/rechazos se trata de forma separada y no se usa como evidencia de atomicidad de la operación.
-- Un fallo externo deja la orden pendiente y no inserta pago confirmado. Circuit Breaker evidencia CLOSED → OPEN → HALF_OPEN → CLOSED (y vuelta a OPEN si falla la prueba).
+## Project scope and invariants
 
-## Límites arquitectónicos
-- `domain/`: modelos, invariantes, lógica pura y contratos del dominio; sin imports de Spring/JPA/HTTP.
-- `application/`: casos de uso, orquestación, puertos, límites transaccionales y eventos de aplicación.
-- `infrastructure/`: entidades JPA/mapeadores, repositorios de persistencia, clientes HTTP, resiliencia, adaptadores y configuración técnica.
-- `presentation/`: REST controllers, request/response DTOs, validación de entrada y mapeo de errores HTTP.
-- Features: `orders`, `payments`, `customers`, `catalog`, `audit`, `demonstrations`; no compartir entidades JPA ni acceder a repositorios de otra feature directamente. Integración mediante interfaces públicas de aplicación.
-- `shared/` solo para código transversal real (errores globales, configuración, correlación, utilidades inequívocamente compartidas). Prohibido convertirlo en depósito de lógica de negocio.
-- Inyección de dependencias por constructor, contratos pequeños, sin dependencias circulares. No agregar capas o interfaces triviales sin beneficio verificable.
+- Backend: Java 25, Spring Boot, Spring Data JPA/Hibernate, PostgreSQL, and Flyway. Frontend: React, Vite, Material Design 3, and CSS Modules. The payment simulator is local and uses no real payment provider.
+- Preserve the existing technology stack, application behavior, architecture, and user changes. Docker Compose runs PostgreSQL only; backend, frontend, and simulator run locally with reproducible instructions.
+- Organize code by feature (`orders`, `payments`, `customers`, `catalog`, `audit`, `demonstrations`); use `domain/`, `application/`, `infrastructure/`, and `presentation/` within a feature as needed. Follow hexagonal boundaries.
+- `DEMO_OPERATOR` is a fixed academic audit actor, not an authenticated identity. Implement only the authentication, authorization, and rate-limiting controls explicitly required by the active lab requirements; do not present the audit actor as a credential or add JWT or unrelated identity infrastructure.
+- Preserve the order flow: pending → edit → payment → completed; cancellation is logical and available only before payment. A confirmed payment requires a pending order with at least one item and a backend-recalculated `BigDecimal` total.
+- Prevent duplicate payments with a transaction lock on the order and a persistent unique constraint. Keep database transactions closed during long external HTTP calls; revalidate under lock before persisting. Simulated authorization does not move real money and must be idempotent by operation key.
+- Inject rollback failures after order/detail/payment writes and `flush`, before commit. Publish completed-order events only after commit. Keep audit records of attempts and rejections separate from evidence of transaction atomicity.
+- External payment failures leave the order pending with no confirmed payment. Demonstrate real Circuit Breaker transitions (CLOSED → OPEN → HALF_OPEN → CLOSED, and back to OPEN after a failed probe); do not fake breaker state.
 
-## SOLID y patrones verificables
-- SRP: controllers, casos de uso, puertos/adaptadores, auditoría separados.
-- OCP: capacidad de agregar un proveedor/forma de pago cambiando la implementación, no el caso de uso.
-- LSP: dos implementaciones de un mismo contrato de notificación con pruebas que demuestren sustitución.
-- ISP: puertos de propósito único, no interfaces CRUD gigantes.
-- DIP: dominio/casos de uso dependen de contratos, infraestructura implementa contratos.
-- Proxy: componente explícito antes del servicio importante; identificar cliente, proxy y servicio real; no confundir un interceptor genérico con una prueba completa.
-- Observer: al menos dos suscriptores independientes a un evento; demostrar ambos, sin enviar confirmaciones de operaciones revertidas.
-- Adapter: transformar contrato interno a API HTTP incompatible del simulador.
-- Circuit Breaker: umbrales/tiempos pequeños y parametrizados para demostración, sin falsificar estados; comprobar que OPEN corta solicitudes al simulador.
+## Architecture and implementation rules
 
-## Base de datos y migraciones
-- Primero inspeccionar `001_init.sql`, `002_seed_data.sql` y `003_queries_examples.sql` del repositorio de referencia, incluidos identificadores entre comillas, columnas, defaults, PK/FK, restricciones y seeds. **No asumir** nombres no verificados.
-- Mantener originales en `database/original/` con atribución y URL; no editar; documentar hash o commit origen si está disponible.
-- Definir un único camino reproducible de bootstrap: ejecutar SQL original de estructura y seeds una vez mediante migraciones Flyway de línea base, y migraciones versionadas posteriores; no ejecutar el script de ejemplos destructivos en bootstrap. Evitar doble inicialización manual + Flyway.
-- JPA: `spring.jpa.hibernate.ddl-auto=validate`. Hibernate no crea ni corrige el esquema.
-- No reescribir tablas originales para ajustarlas a las entidades. Preferir mapeos explícitos `@Table`, `@Column`, claves compuestas verificadas, y migraciones pequeñas justificadas.
-- Datos de demostración distinguibles, repetibles, sin duplicados ni violaciones a restricciones.
-- Backup `BD_MejiaChavezJeffersonPaul.backup` con `pg_dump -F c`, verificable con `pg_restore` en BD limpia. Nunca incluir secretos reales.
+- `domain/` contains domain models, invariants, pure logic, and contracts without Spring, JPA, or HTTP imports. `application/` contains use cases, orchestration, ports, transaction boundaries, and application events. `infrastructure/` contains persistence mappings, adapters, clients, resilience, and technical configuration. `presentation/` contains REST controllers, request/response DTOs, input validation, and HTTP error mapping.
+- Do not share JPA entities or access another feature's repositories directly. Integrate features through public application interfaces. Keep `shared/` for genuinely cross-cutting concerns only.
+- Use constructor injection, small purpose-specific ports, and no circular dependencies. Add layers or interfaces only when they provide a verifiable benefit.
+- Keep responsibilities separate. Payment adapters translate the internal contract to the simulator's HTTP contract; the Proxy performs its explicit audit/idempotency role; Observer has at least two independent subscribers and does not publish completion for rolled-back operations.
+- Preserve original SQL scripts in `database/original/` with attribution and source URL; never edit them. Verify quoted identifiers, columns, defaults, keys, constraints, and seed data before mapping them.
+- Use one reproducible database bootstrap path: Flyway baseline migrations for original schema and seed scripts, followed by versioned migrations. Never bootstrap the destructive example-query script. Set `spring.jpa.hibernate.ddl-auto=validate`; do not use Hibernate to create or alter schema.
+- Prefer explicit JPA mappings and small justified migrations over rewriting original tables. Keep demo data repeatable and constraint-safe. PostgreSQL backups use custom format (`pg_dump -F c`) and must be restorable to a clean database. Never package real secrets.
 
-## Coordinación de agentes y worktrees
-- **Etapas son puertas de integración, no cuatro ramas que deban fusionarse sin coordinación**: 01 establece contratos/esqueleto; 02 y partes desacopladas de 03 pueden desarrollarse en paralelo solo tras integrar 01; 04 depende de 02 y 03 integradas.
-- El coordinador publica una versión base común antes de iniciar tareas paralelas y asigna un worktree y un dueño explícito por carpeta/archivo. Cada agente consulta `git status`, rama/base y tareas asignadas antes de modificar.
-- Propiedad predeterminada: 01 `app` bootstrap, `database/`, configuración y diseño base `client`; 02 `orders`, `customers`, `catalog` y UI de órdenes; 03 `payments` infraestructura externa, `audit` y patrones; 04 `demonstrations`, pruebas integradas, evidencias, README y empaquetado. **Las fronteras `orders`/`payments` se definen y congelan al terminar 01**, con integración coordinada en 02/03.
-- Ningún agente renombra, mueve o refactoriza masivamente carpetas compartidas sin permiso del coordinador. Cambios en `pom.xml`, `package.json`, Flyway, DTOs públicos o archivos globales se solicitan al dueño de integración. Registrar conflicto y proponer parche, no sobreescribir.
-- Los agentes **no ejecutan `git commit`, `push`, `merge`, `rebase`, `reset --hard` ni eliminan ramas/worktrees**. El usuario realiza commits y fusiones. Se pueden sugerir mensajes Conventional Commits en el informe final de cada tarea.
-- Entregas por agente: archivos tocados, contratos nuevos o alterados, pruebas ejecutadas con resultados, bloqueos, riesgos y mensaje sugerido de commit. No declarar que algo está probado si no se ejecutó.
-- No avanzar a la siguiente etapa sin aceptación de la puerta de calidad de la etapa anterior.
+## Laboratory requirements
 
-## Calidad, errores, seguridad
-- Para inspeccionar archivos y buscar contenido, preferir `rg`; para ediciones pequeñas, usar `apply_patch` con parches breves.
-- Compilación + lint + pruebas de la etapa obligatorias antes de reportar lista. Preferir tests deterministas (JUnit 5, Mockito, Testcontainers con PostgreSQL) y tests de integración HTTP para el simulador.
-- Manejo centralizado de errores con `@RestControllerAdvice`: responder mensajes claros en español y, si se implementa, un identificador de correlación; no exponer códigos internos, stack traces ni errores SQL al cliente. Registrar en logs del servidor el detalle técnico necesario para diagnosticar (incluida la excepción), con niveles configurables y sin datos sensibles.
-- No hardcodear credenciales, tokens, contraseñas, cadenas de conexión reales. `.env.example` sí, `.env` no. Añadir `.gitignore` para `target/`, `node_modules/`, `dist/`, logs y reportes.
-- El panel de demostración es **solo de laboratorio**: endpoints de inyección de fallos y estados deberán estar deshabilitados en perfil normal y activados por `demo` local, con señalización visible.
-- Docker Compose debe declarar límites razonables de CPU/memoria y endurecer PostgreSQL con privilegio mínimo; publicar servicios solo en loopback cuando una app local necesite acceder, y definir una red dedicada con acceso mínimo. No poner secretos en el YAML.
-- Mantener accesibilidad básica: teclado, foco, labels, estados y contraste. No estilos inline generalizados ni CSS global por feature. No generar informes PDF ni ZIP hasta la etapa 04; no implementar el sistema en la etapa de planificación.
-- En el frontend, no agregar un encabezado o título secundario encima del título principal de una vista, ni repetir el título de forma redundante. Evitar encabezados genéricos que hagan que la interfaz parezca generada automáticamente.
-- Cuando se implemente frontend, usar iconos de estilo iOS y mantener un conjunto visual coherente; elegir una biblioteca compatible con React/web si SF Symbols no está disponible directamente.
+- Treat the active lab `requirements.md` as authoritative for its required HTTP error scenarios, PostgreSQL/transaction scenarios, and acceptance criteria. Implement real controls and genuine upstream failure paths; do not hardcode status responses to mimic them.
+- Add the requested Google Sheets integration through editable Google Apps Script source. Sheets is a complementary store and must not replace PostgreSQL or weaken its transaction guarantees. Keep credentials outside version control, document reproducible setup in code-adjacent project documentation, classify integration failures safely, and never claim deployment, authorization, or successful exchange without direct verification.
+- Use `pnpm` for frontend and payment-simulator package management and scripts. Migrate related workflows, scripts, CI, and code-adjacent instructions; generate the appropriate lockfiles and remove superseded npm lockfiles once migration is verified.
 
-## Definición universal de terminado
-- Código compila, lint pasa, tests ejecutados y evidencias obtenidas; consultas de PostgreSQL verifican resultados reales.
-- Funcionalidad demostrable vía UI o comando documentado, sin preparación oculta.
-- README contiene arranque, variables, restauración, escenarios de rollback, concurrencia y breaker.
-- No hay dependencias binarias ni secretos en el entregable; el backup restaura íntegramente.
+## Skills
+
+- Inspect installed global skills and use only those relevant to the actual change. Read each selected skill's `SKILL.md` and any required references before applying it; repository code, manifests, and these instructions remain authoritative.
+- For Spring Boot and Java changes, use `java-springboot`; add `java-hibernate-jpa` for persistence mappings/queries, `spring-security` only if an authentication/authorization task is in scope, `spring-boot-testing` for Spring tests, and `java-development` for framework-neutral Java concerns.
+- For HTTP/API design use `domain-web`; use `openapi-spec-generation` only when the API contract/spec changes. For Compose changes use `docker-compose-patterns`; for workflow changes use `github-actions-templates`; for technical Markdown/README edits use `professional-documentation`.
+- Do not load unrelated skills or install skills unless the user asks.
+
+## Quality, security, and interface
+
+- Inspect applicable `AGENTS.md`, `requirements.md`, `README.md`, component instructions, Git status, architecture, and relevant tests before editing. Read `context.md` if it exists. Use `rg`/`rg --files` for code search and inspect the diff after edits.
+- Preserve unrelated work. Never overwrite or discard user changes. Coordinate shared API/DTO, build manifest, Flyway, or cross-feature changes with the project owner before modifying them.
+- Use centralized `@RestControllerAdvice` error handling. Return clear Spanish messages and a correlation ID where supported; never expose stack traces, SQL, internal codes, credentials, or paths to clients. Log useful technical context without sensitive data.
+- Keep secrets out of source control. `.env.example` may contain placeholders; `.env` and real credentials must not be committed. Ignore build output, dependencies, logs, and temporary files.
+- Keep failure-injection controls available only in the local `demo` profile and visibly identify them as laboratory tools. The normal profile must not expose those controls.
+- Compose should use least privilege, resource limits, a dedicated minimal-access network, and loopback-only published ports when local apps need access. Keep secrets out of YAML.
+- Maintain keyboard access, visible focus, labels, accessible states, and adequate contrast. Avoid broad inline styles, feature-specific global CSS, redundant page titles, and generic filler headings. Use a consistent React-compatible icon set.
+
+## Git and collaboration
+
+- Inspect the current branch and working tree before any Git operation. Preserve the user's branch, local changes, and untracked files.
+- Do not commit, merge, rebase, reset, delete branches, or delete worktrees. A push is allowed only when active user requirements explicitly require publishing a named archival branch; never force-push or overwrite an existing remote branch. The user performs implementation commits and merges. Suggest a focused Conventional Commit message in the final update when useful.
+- Do not rename, move, or broadly refactor shared directories without explicit task need. Report conflicts and propose a focused patch instead of overwriting another contributor's work.
+
+## Completion and verification
+
+- Run relevant builds, lint, and existing tests for the changed components when implementation is ready; report exact commands and outcomes, including checks not run. Do not add or run tests unless the user or applicable requirements request testing.
+- Verify database behavior using PostgreSQL when the task requires persistence claims. Do not describe a planned or mocked result as an observed result.
+- Keep README and code-adjacent setup instructions accurate: startup, environment variables, restoration, rollback, concurrency, and Circuit Breaker scenarios as applicable. Do not create the academic PDF report or its evidence package.
+- Treat phase documents and acceptance requirements as gates when the task uses the staged workflow; do not mark a phase complete before its required checks pass.

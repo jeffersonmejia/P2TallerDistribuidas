@@ -1,6 +1,7 @@
 package edu.restaurant.features.demonstrations.presentation;
 
 import edu.restaurant.features.demonstrations.application.DemoLabStatus;
+import edu.restaurant.features.demonstrations.application.DemoPersistenceProbePort;
 import edu.restaurant.features.demonstrations.application.DemoRunRequest;
 import edu.restaurant.features.demonstrations.application.DemonstrationApplicationService;
 import java.net.InetAddress;
@@ -17,15 +18,19 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.MDC;
+import edu.restaurant.shared.infrastructure.CorrelationIdFilter;
 
 @RestController
 @Profile("demo")
 @RequestMapping("/api/demo/laboratory")
 public class DemonstrationController {
     private final DemonstrationApplicationService service;
+    private final DemoPersistenceProbePort persistenceProbe;
 
-    public DemonstrationController(DemonstrationApplicationService service) {
+    public DemonstrationController(DemonstrationApplicationService service, DemoPersistenceProbePort persistenceProbe) {
         this.service = service;
+        this.persistenceProbe = persistenceProbe;
     }
 
     @GetMapping("/scenarios")
@@ -54,6 +59,14 @@ public class DemonstrationController {
         requireLoopback(request);
         var result = service.run("verify-durability", new DemoRunRequest(orderId));
         return ResponseEntity.status(result.httpStatus()).body(result);
+    }
+
+    @PostMapping("/constraint-violation")
+    public ResponseEntity<Void> triggerConstraintViolation(HttpServletRequest request) {
+        requireLoopback(request);
+        String requestId = MDC.get(CorrelationIdFilter.MDC_KEY);
+        persistenceProbe.triggerAuditConstraintViolation(requestId == null ? "demo-constraint" : requestId);
+        throw new IllegalStateException("The configured PostgreSQL check constraint did not reject the demonstration row.");
     }
 
     private static void requireLoopback(HttpServletRequest request) {

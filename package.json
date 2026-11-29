@@ -1,0 +1,26 @@
+{
+  "name": "restaurant-distributed-lab",
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "client:dev": "pnpm --filter restaurant-client dev",
+    "client:lint": "pnpm --filter restaurant-client lint",
+    "client:build": "pnpm --filter restaurant-client build",
+    "simulator:start": "pnpm --filter restaurant-payment-simulator start",
+    "simulator:test": "pnpm --filter restaurant-payment-simulator test",
+    "sheets:test": "node --test integrations/google-apps-script/Code.test.js",
+    "sheets:login": "clasp login",
+    "sheets:create": "clasp create --type standalone --title \"Restaurant Order Sync\" --rootDir integrations/google-apps-script",
+    "sheets:push": "clasp push --force",
+    "sheets:deploy": "clasp create-deployment --description \"Restaurant order sync web app\"",
+    "sheets:personal:push": "clasp --user personal --project .clasp.personal.json push --force",
+    "sheets:personal:deploy": "clasp --user personal --project .clasp.personal.json create-deployment --deploymentId AKfycbwQyWCe4nKGV0SBfEefBdXxlF-nxpHdLr3iwCMW1zxI0p8Px3JhJNXJ83jot_anz9uE --description \"Restaurant order sync web app\""
+  },
+  "devDependencies": {
+    "@google/clasp": "3.4.1"
+  }
+}

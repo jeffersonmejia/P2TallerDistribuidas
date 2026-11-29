@@ -5,6 +5,7 @@ import edu.restaurant.features.orders.domain.OrderException;
 import edu.restaurant.features.payments.application.PaymentAuthorization;
 import edu.restaurant.features.payments.application.PaymentGateway;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import edu.restaurant.features.payments.application.PaymentDependencyException;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -249,21 +250,23 @@ public class DemonstrationApplicationService {
             throw OrderException.conflict("El breaker ya está abierto. Ejecuta recuperación y vuelve a intentarlo.");
         }
         simulator.setAvailable(true);
-        simulator.injectFailures(breakerMinimumCalls);
-        parameters.put("injectedFailures", breakerMinimumCalls);
+        int failures = circuitBreaker.getCircuitBreakerConfig().getSlidingWindowSize();
+        simulator.injectFailures(failures);
+        parameters.put("injectedFailures", failures);
         long callsBefore = simulator.state().callCount();
         DemoSeedData seed = evidence.seedData();
-        for (int attempt = 0; attempt < breakerMinimumCalls; attempt++) {
-            paymentGateway.authorize(2_147_000_000 + attempt, seed.unitPrice(), operationKey("BREAKER-OPEN", id + attempt));
+        for (int attempt = 0; attempt < failures && circuitBreaker.getState() == CircuitBreaker.State.CLOSED; attempt++) {
+            expectDependencyFailure(2_147_000_000 + attempt, seed, operationKey("BREAKER-OPEN", id + attempt));
         }
         String openedState = circuitBreaker.getState().name();
         long callsAtOpen = simulator.state().callCount();
-        paymentGateway.authorize(2_147_000_100, seed.unitPrice(), operationKey("BREAKER-BLOCKED", id));
+        expectDependencyFailure(2_147_000_100, seed, operationKey("BREAKER-BLOCKED", id));
         long callsAfterBlocked = simulator.state().callCount();
         parameters.put("simulatorCallsBefore", callsBefore);
         parameters.put("simulatorCallsAfterFailures", callsAtOpen);
         parameters.put("simulatorCallsAfterBlockedRequest", callsAfterBlocked);
         parameters.put("blockedCalls", circuitBreaker.getMetrics().getNumberOfNotPermittedCalls());
+        simulator.injectFailures(0);
         if (!"OPEN".equals(openedState) || callsAfterBlocked != callsAtOpen) {
             throw new IllegalStateException("El Circuit Breaker no abrió o la solicitud OPEN alcanzó al simulador.");
         }
@@ -277,28 +280,44 @@ public class DemonstrationApplicationService {
                 throw new IllegalStateException("No se pudo preparar el breaker para el caso de reapertura.");
             }
         }
-        if (circuitBreaker.getState() != CircuitBreaker.State.OPEN) {
-            throw OrderException.conflict("El breaker no está OPEN. Ejecuta primero el escenario de apertura.");
+        CircuitBreaker.State currentState = circuitBreaker.getState();
+        if (currentState != CircuitBreaker.State.OPEN && currentState != CircuitBreaker.State.HALF_OPEN) {
+            throw OrderException.conflict("El breaker no está OPEN ni HALF_OPEN. Ejecuta primero el escenario de apertura.");
         }
         simulator.setAvailable(true);
-        if (!successExpected) simulator.injectFailures(1);
+        simulator.injectFailures(successExpected ? 0 : 1);
         awaitHalfOpen();
         String halfOpenState = circuitBreaker.getState().name();
         if (!"HALF_OPEN".equals(halfOpenState)) throw new IllegalStateException("El breaker no entró a HALF_OPEN después de su espera configurada.");
         DemoSeedData seed = evidence.seedData();
-        PaymentAuthorization result = paymentGateway.authorize(2_147_000_200, seed.unitPrice(),
-                operationKey(successExpected ? "BREAKER-RECOVERY" : "BREAKER-REOPEN", id));
+        boolean authorized;
+        if (successExpected) {
+            authorized = paymentGateway.authorize(2_147_000_200, seed.unitPrice(),
+                    operationKey("BREAKER-RECOVERY", id)).authorized();
+        } else {
+            expectDependencyFailure(2_147_000_200, seed, operationKey("BREAKER-REOPEN", id));
+            authorized = false;
+        }
         String finalState = circuitBreaker.getState().name();
         parameters.put("halfOpenObserved", halfOpenState);
         parameters.put("finalState", finalState);
-        parameters.put("probeAuthorized", result.authorized());
+        parameters.put("probeAuthorized", authorized);
         String expected = successExpected ? "CLOSED" : "OPEN";
-        if (!expected.equals(finalState) || result.authorized() != successExpected) {
+        if (!expected.equals(finalState) || authorized != successExpected) {
             throw new IllegalStateException("La prueba real HALF_OPEN no produjo el estado esperado " + expected + ".");
         }
         return successExpected
                 ? "El breaker pasó de OPEN a HALF_OPEN y cerró tras una autorización HTTP exitosa."
                 : "El breaker pasó de OPEN a HALF_OPEN y volvió a OPEN al fallar la solicitud de prueba.";
+    }
+
+    private void expectDependencyFailure(int orderId, DemoSeedData seed, String operationKey) {
+        try {
+            paymentGateway.authorize(orderId, seed.unitPrice(), operationKey);
+        } catch (PaymentDependencyException expected) {
+            return;
+        }
+        throw new IllegalStateException("La autorización de prueba debía fallar.");
     }
 
     private void awaitHalfOpen() {

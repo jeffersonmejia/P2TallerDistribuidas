@@ -1,52 +1,55 @@
-# Contratos de integración entre órdenes, pagos y simulador
+# Orders, payments, and simulator contracts
 
-Estado: contratos base de etapa 01 implementados y ampliados en etapa 03. Cambios posteriores requieren coordinación del dueño de integración.
+## Order states
 
-## Estados de órdenes
+- Persistence preserves the original `Order_Status` catalog: `pending`, `in-progress`, `almost-ready`, `completed`, and `canceled`.
+- The initial editable and payable state is `pending`. A confirmed payment changes it to `completed`; logical cancellation changes it to `canceled`.
+- Existing rows with other statuses are not transformed during bootstrap. The application resolves `status_id` from `status_name`; IDs are not hardcoded.
+- `completed` and `canceled` are terminal. Only `pending` orders can be edited or canceled. Payment requires a pending order with at least one item.
 
-- Persistencia conserva el catálogo original `Order_Status`: `pending`, `in-progress`, `almost-ready`, `completed`, `canceled`.
-- Para el flujo del taller, el único estado editable/pagable inicial es `pending`; el pago confirmado lo cambia a `completed`; cancelación lógica usa `canceled`.
-- Las órdenes originales con otros estados no se transforman durante bootstrap. La aplicación resuelve `status_id` consultando `status_name`, sin IDs hardcodeados.
-- `completed` y `canceled` son terminales. Solo `pending` permite editar o cancelar. Confirmar exige `pending` y al menos un ítem.
+## HTTP API
 
-## API HTTP prevista
+The API base path is `/api`. Amounts use decimal JSON and Java `BigDecimal`; the backend recalculates totals from current catalog prices and positive integer quantities.
 
-Base `/api`. Todos los importes son decimal JSON y se procesan con `BigDecimal`; el backend recalcula el total con precios actuales del catálogo y cantidades enteras positivas.
+- `GET /api/health` returns `{ "status": "UP", "service": "restaurant-app", "timestamp": "..." }`.
+- `GET /api/orders?page=0&size=20&search=` lists paginated orders.
+- `POST /api/orders` accepts `{ "customerId": 1, "tableId": null, "orderType": "online", "items": [{ "itemId": 1, "quantity": 2 }] }` and creates a pending order. The original customer/table constraints still apply.
+- `GET /api/orders/{orderId}` returns order detail, lines, calculated total, and status.
+- `PUT /api/orders/{orderId}/items` accepts `{ "items": [{ "itemId": 1, "quantity": 2 }] }` and replaces items only while pending.
+- `DELETE /api/orders/{orderId}` performs logical cancellation without deleting rows.
+- `POST /api/orders/{orderId}/payments` accepts `{ "paymentMethod": "credit", "idempotencyKey": "..." }`. The client cannot supply an amount. A successful response is HTTP 201 with `{ "paymentId": 10, "orderId": 1, "amount": 25.98, "status": "completed" }`.
 
-- `GET /api/health` retorna `{ "status": "UP", "service": "restaurant-app", "timestamp": "..." }`.
-- `GET /api/orders?page=0&size=20&search=` lista órdenes paginadas; límites y filtros se implementan en etapa 02.
-- `POST /api/orders` acepta `{ "customerId": 1, "tableId": null, "orderType": "online", "items": [{ "itemId": 1, "quantity": 2 }] }` y crea pendiente. Cliente o mesa debe satisfacer el check original.
-- `GET /api/orders/{orderId}` obtiene detalle, líneas, total calculado y estado.
-- `PUT /api/orders/{orderId}/items` recibe `{ "items": [{ "itemId": 1, "quantity": 2 }] }`; reemplaza líneas solo en pendiente.
-- `DELETE /api/orders/{orderId}` cancela lógicamente; no elimina filas. Completada no se altera.
-- `POST /api/orders/{orderId}/payments` recibe `{ "paymentMethod": "credit", "idempotencyKey": "..." }`. Importe no se acepta del cliente; respuesta `201` `{ "paymentId": 10, "orderId": 1, "amount": 25.98, "status": "completed" }`.
+Errors use `{ "timestamp": "...", "status": 409, "code": "ORDER_STATE_CONFLICT", "message": "...", "requestId": "..." }`. Public messages are in Spanish and never include SQL, stack traces, provider response bodies, credentials, or internal paths. The request ID matches the `X-Correlation-ID` response header and technical logs.
 
-Errores tienen forma `{ "timestamp": "...", "status": 409, "code": "ORDER_STATE_CONFLICT", "message": "...", "correlationId": "..." }`. Códigos previstos: `VALIDATION_ERROR` (400), `NOT_FOUND` (404), `ORDER_STATE_CONFLICT` (409), `PAYMENT_ALREADY_CONFIRMED` (409), `PAYMENT_PROVIDER_UNAVAILABLE` (503), `INTERNAL_ERROR` (500). Mensajes al usuario van en español; nunca incluir SQL, stack trace ni detalles del proveedor.
+The lab API uses HTTP Basic credentials configured outside source control. A `LAB_VIEWER` can inspect lab scenarios; `LAB_OPERATOR` can execute them. The rate limiter is configurable with `API_RATE_LIMIT_MAX_REQUESTS` and `API_RATE_LIMIT_WINDOW_SECONDS`. `DEMO_OPERATOR` remains a fixed audit actor, not an authenticated identity.
 
-## Interfaces de aplicación
+In the `demo` profile, `POST /api/demo/laboratory/constraint-violation` deliberately attempts an audit row rejected by the database check constraint. It is loopback-only, operator-authorized, CSRF-protected, and returns the common safe persistence-conflict response. PostgreSQL rolls the invalid insert back.
 
-- `PaymentGateway.authorize(orderId: int, amount: BigDecimal, idempotencyKey: String): PaymentAuthorization` retorna `authorized`, `reference`, `authorizedAt`. No crea una fila de `Payments` ni cambia la orden. En etapa 03 lo implementan `HttpPaymentGatewayAdapter` y el fake del perfil test.
-- `PaymentAuthorization` es un resultado de autorización externa, no recibo/cobro real. Gateway debe ser idempotente por `idempotencyKey`.
-- La coordinación del pago vive en aplicación de órdenes/pagos: autorización externa antes de la transacción SQL larga; después volver a cargar/bloquear y validar `pending`, sin pago; persistir pago y `completed` en la misma transacción.
-- La tabla original `Payments` impone `UNIQUE NOT NULL` sobre `order_id`. `OrderEntity` y `PaymentEntity` pertenecen a sus respectivas features; ninguna feature usa repositorios JPA de otra directamente.
-- Error de demostración se inyecta después de escribir/flush de orden y detalle/pago dentro de la transacción y antes del commit, solo en `demo`/`test`.
+Known error mappings include validation (400), authentication (401), authorization (403), missing resource (404), business and persistence conflicts (409), rate limits (429), unexpected server failures (500), invalid upstream responses (502), temporary dependency/database unavailability (503), and upstream timeouts (504).
 
-## Evento y auditoría
+## Application contracts
 
-- Aplicación publica `OrderCompletedEvent(orderId, paymentId, amount, occurredAt, correlationId)` dentro de la transacción; los listeners solo la procesan con `AFTER_COMMIT`.
-- `AuditObserver` y `NotificationObserver` son suscriptores independientes; ninguno procesa eventos de transacciones revertidas. Fallos de notificación se registran sin revertir el pago.
-- El proxy persiste cada intento en una transacción `REQUIRES_NEW`, separado de los eventos de orden completada y del pago.
-- `GET /api/audit/events?limit=100` devuelve eventos persistidos; límite admitido entre 1 y 200.
-- Actor de auditoría: constante `DEMO_OPERATOR`, no es usuario autenticado.
+- `PaymentGateway.authorize(orderId, amount, idempotencyKey)` returns a `PaymentAuthorization`. It does not insert a payment row or change the order. The HTTP adapter and the test fake implement this port.
+- A `PaymentAuthorization` represents an external simulated authorization, not a real charge. The gateway is idempotent by `idempotencyKey`.
+- The order use case performs external authorization before the short SQL transaction, then reloads and locks the order, validates its state and payment status, and persists payment plus completion atomically.
+- The original `Payments` table has a unique, non-null `order_id` constraint. `OrderEntity` and `PaymentEntity` belong to separate features; a feature does not access another feature's JPA repositories directly.
+- The rollback demonstration throws after order/detail/payment writes and `flush`, before commit, and is enabled only in `demo` or `test`.
 
-## Simulador externo
+## Events, audit, and Sheets mirror
 
-Servicio independiente local en `http://localhost:8090`, contrato HTTP deliberadamente distinto del puerto interno:
+- `OrderCompletedEvent(orderId, paymentId, amount, occurredAt, correlationId)` is published inside the transaction and consumed by `AFTER_COMMIT` listeners.
+- `AuditObserver`, `NotificationObserver`, and `GoogleSheetsObserver` are independent subscribers. None processes events from rolled-back transactions. Notification and Sheets failures are logged after commit and do not roll back payment.
+- The Google Sheets mirror sends only order ID, payment ID, amount, completion time, and request ID through Apps Script. PostgreSQL remains the system of record. See `integrations/google-apps-script/README.md` for configuration.
+- The payment Proxy writes each attempt in a separate `REQUIRES_NEW` transaction, apart from the completion event and payment transaction.
+- `GET /api/audit/events?limit=100` returns persisted audit events; the supported limit is 1 through 200.
 
-- `POST /api/transactions` request `{ "value": 25.98, "code": "ORDER-1", "operationKey": "..." }`.
-- Respuesta autorizada `{ "result": "APPROVED", "reference": "SIM-..." }`; rechazada `{ "result": "DECLINED", "message": "..." }`.
-- `operationKey` hace idempotente la simulación. No realiza cargos reales ni requiere credenciales.
-- `GET /api/health` reporta disponibilidad.
-- Con `PAYMENT_SIMULATOR_DEMO=true`, los controles loopback son `GET /api/control/state`, `POST /api/control/failures` (`{"count":2}`) y `PUT /api/control/availability` (`{"available":false}`). En perfiles normales devuelven 404.
-- `GET /api/demo/payments/circuit-breaker` expone estado y métricas únicamente en perfil backend `demo` y solicitudes loopback.
+## External simulator
 
+The simulator runs locally at `http://127.0.0.1:8090` and deliberately uses a different HTTP contract from the application port.
+
+- `POST /api/transactions` accepts `{ "value": 25.98, "code": "ORDER-1", "operationKey": "..." }`.
+- An authorization response is `{ "result": "APPROVED", "reference": "SIM-..." }`; a decline is `{ "result": "DECLINED", "message": "..." }`.
+- `operationKey` makes authorization idempotent. The simulator does not charge money or require credentials.
+- `GET /api/health` reports process availability.
+- With `PAYMENT_SIMULATOR_DEMO=true`, loopback-only controls include `GET /api/control/state`, `POST /api/control/failures` with `{ "count": 2 }`, and `PUT /api/control/availability` with `{ "available": false }`. Controls return HTTP 404 outside demo mode.
+- `GET /api/demo/payments/circuit-breaker` exposes state and metrics only in the backend `demo` profile and for loopback requests.

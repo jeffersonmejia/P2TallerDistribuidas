@@ -1,9 +1,11 @@
 package edu.restaurant.features.payments.infrastructure.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.restaurant.features.payments.application.PaymentAuthorization;
+import edu.restaurant.features.payments.application.PaymentDependencyException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import java.io.IOException;
@@ -30,13 +32,13 @@ class HttpPaymentGatewayAdapterTest {
             HttpPaymentGatewayAdapter gateway = simulator.gateway(breaker, 500, 500);
             simulator.status.set(503);
 
-            assertThat(gateway.authorize(9, AMOUNT, "op-9").authorized()).isFalse();
+            assertPaymentFailure(gateway, 9, "op-9", PaymentDependencyException.Reason.UNAVAILABLE);
             assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.CLOSED);
-            assertThat(gateway.authorize(9, AMOUNT, "op-9").authorized()).isFalse();
+            assertPaymentFailure(gateway, 9, "op-9", PaymentDependencyException.Reason.UNAVAILABLE);
             assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
             assertThat(simulator.calls.get()).isEqualTo(2);
 
-            assertThat(gateway.authorize(9, AMOUNT, "op-9").authorized()).isFalse();
+            assertPaymentFailure(gateway, 9, "op-9", PaymentDependencyException.Reason.UNAVAILABLE);
             assertThat(simulator.calls.get()).isEqualTo(2);
             assertThat(breaker.getMetrics().getNumberOfNotPermittedCalls()).isEqualTo(1);
 
@@ -49,11 +51,11 @@ class HttpPaymentGatewayAdapterTest {
             assertThat(simulator.calls.get()).isEqualTo(3);
 
             simulator.status.set(503);
-            gateway.authorize(9, AMOUNT, "op-9");
-            gateway.authorize(9, AMOUNT, "op-9");
+            assertPaymentFailure(gateway, 9, "op-9", PaymentDependencyException.Reason.UNAVAILABLE);
+            assertPaymentFailure(gateway, 9, "op-9", PaymentDependencyException.Reason.UNAVAILABLE);
             assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
             awaitState(breaker, CircuitBreaker.State.HALF_OPEN);
-            gateway.authorize(9, AMOUNT, "op-9");
+            assertPaymentFailure(gateway, 9, "op-9", PaymentDependencyException.Reason.UNAVAILABLE);
             assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
         }
     }
@@ -74,22 +76,37 @@ class HttpPaymentGatewayAdapterTest {
     }
 
     @Test
+    void malformedUpstreamPayloadIsClassifiedAsInvalidDependencyResponse() throws Exception {
+        try (StubSimulator simulator = new StubSimulator()) {
+            HttpPaymentGatewayAdapter gateway = simulator.gateway(breaker(4, 2, 50, 1000), 500, 500);
+            simulator.responseBody.set("{\"result\":\"UNKNOWN\"}");
+
+            assertPaymentFailure(gateway, 32, "key-32", PaymentDependencyException.Reason.INVALID_RESPONSE);
+        }
+    }
+
+    @Test
     void timeoutAndConnectionFailureAreMappedWithoutLeakingExternalErrors() throws Exception {
         try (StubSimulator simulator = new StubSimulator()) {
             CircuitBreaker breaker = breaker(4, 2, 50, 1000);
             HttpPaymentGatewayAdapter gateway = simulator.gateway(breaker, 100, 40);
             simulator.delayMillis.set(250);
 
-            PaymentAuthorization timeout = gateway.authorize(30, AMOUNT, "key-30");
-            assertThat(timeout.authorized()).isFalse();
+            assertPaymentFailure(gateway, 30, "key-30", PaymentDependencyException.Reason.TIMEOUT);
             assertThat(breaker.getMetrics().getNumberOfFailedCalls()).isEqualTo(1);
 
             simulator.stopServer();
-            PaymentAuthorization unreachable = gateway.authorize(31, AMOUNT, "key-31");
-            assertThat(unreachable.authorized()).isFalse();
+            assertPaymentFailure(gateway, 31, "key-31", PaymentDependencyException.Reason.UNAVAILABLE);
             assertThat(breaker.getMetrics().getNumberOfFailedCalls()).isEqualTo(2);
             assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
         }
+    }
+
+    private static void assertPaymentFailure(HttpPaymentGatewayAdapter gateway, int orderId, String key,
+                                             PaymentDependencyException.Reason reason) {
+        assertThatThrownBy(() -> gateway.authorize(orderId, AMOUNT, key))
+                .isInstanceOfSatisfying(PaymentDependencyException.class,
+                        exception -> assertThat(exception.reason()).isEqualTo(reason));
     }
 
     private static CircuitBreaker breaker(int window, int minimumCalls, float threshold, long openWaitMillis) {
@@ -113,6 +130,7 @@ class HttpPaymentGatewayAdapterTest {
     private static final class StubSimulator implements AutoCloseable {
         private final AtomicInteger calls = new AtomicInteger();
         private final AtomicInteger status = new AtomicInteger(200);
+        private final AtomicReference<String> responseBody = new AtomicReference<>("{\"result\":\"APPROVED\",\"reference\":\"SIM-TEST\"}");
         private final AtomicLong delayMillis = new AtomicLong();
         private final AtomicReference<String> requestBody = new AtomicReference<>("");
         private final ExecutorService executor = Executors.newCachedThreadPool();
@@ -127,7 +145,7 @@ class HttpPaymentGatewayAdapterTest {
                 try { Thread.sleep(delayMillis.get()); }
                 catch (InterruptedException exception) { Thread.currentThread().interrupt(); }
                 int responseStatus = status.get();
-                String body = responseStatus == 200 ? "{\"result\":\"APPROVED\",\"reference\":\"SIM-TEST\"}" : "{\"result\":\"UNAVAILABLE\"}";
+                String body = responseBody.get();
                 byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 try {

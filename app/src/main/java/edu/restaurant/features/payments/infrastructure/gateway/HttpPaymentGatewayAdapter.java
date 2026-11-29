@@ -2,13 +2,16 @@ package edu.restaurant.features.payments.infrastructure.gateway;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.restaurant.features.payments.application.PaymentAuthorization;
+import edu.restaurant.features.payments.application.PaymentDependencyException;
 import edu.restaurant.features.payments.application.PaymentGateway;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.Duration;
+import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,6 +21,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.ResourceAccessException;
 
 @Component
 @Profile("!test")
@@ -45,10 +49,16 @@ public class HttpPaymentGatewayAdapter implements PaymentGateway {
             return circuitBreaker.executeSupplier(() -> authorizeRemote(orderId, amount, idempotencyKey));
         } catch (CallNotPermittedException exception) {
             logger.warn("Circuit breaker rechazó la autorización antes de contactar al simulador orderId={}", orderId);
-            return declined(amount);
+            throw PaymentDependencyException.unavailable(exception);
+        } catch (PaymentDependencyException exception) {
+            throw exception;
+        } catch (ResourceAccessException exception) {
+            if (hasTimeoutCause(exception)) throw PaymentDependencyException.timeout(exception);
+            logger.warn("No se pudo alcanzar el simulador de pagos orderId={} class={}", orderId, exception.getClass().getSimpleName());
+            throw PaymentDependencyException.unavailable(exception);
         } catch (RuntimeException exception) {
-            logger.warn("No se pudo autorizar el pago simulado orderId={} class={}", orderId, exception.getClass().getSimpleName());
-            return declined(amount);
+            logger.warn("Respuesta inválida del simulador de pagos orderId={} class={}", orderId, exception.getClass().getSimpleName());
+            throw PaymentDependencyException.invalidResponse(exception);
         }
     }
 
@@ -58,20 +68,32 @@ public class HttpPaymentGatewayAdapter implements PaymentGateway {
                 .exchange((request, response) -> {
                     HttpStatusCode status = response.getStatusCode();
                     if (status.is5xxServerError() || status.value() == 429) {
-                        throw new SimulatorUnavailableException(status.value());
+                        throw PaymentDependencyException.unavailable(new IllegalStateException("Upstream HTTP " + status.value()));
                     }
                     if (status.is4xxClientError()) return declined(amount);
+                    if (!status.is2xxSuccessful()) {
+                        throw PaymentDependencyException.invalidResponse(new IllegalStateException("Upstream HTTP " + status.value()));
+                    }
                     try {
                         SimulatorResponse result = objectMapper.readValue(response.getBody(), SimulatorResponse.class);
                         if ("APPROVED".equals(result.result()) && result.reference() != null && !result.reference().isBlank()) {
                             return new PaymentAuthorization(true, amount, result.reference(), Instant.now());
                         }
                         if ("DECLINED".equals(result.result())) return declined(amount);
-                        throw new IllegalStateException("Respuesta no reconocida del simulador");
+                        throw PaymentDependencyException.invalidResponse(new IllegalStateException("Unrecognized payment response."));
                     } catch (IOException exception) {
-                        throw new IllegalStateException("No se pudo interpretar la respuesta del simulador", exception);
+                        throw PaymentDependencyException.invalidResponse(exception);
                     }
                 });
+    }
+
+    private static boolean hasTimeoutCause(Throwable exception) {
+        Throwable current = exception;
+        while (current != null) {
+            if (current instanceof SocketTimeoutException || current instanceof TimeoutException) return true;
+            current = current.getCause();
+        }
+        return false;
     }
 
     private static PaymentAuthorization declined(BigDecimal amount) {
@@ -81,9 +103,4 @@ public class HttpPaymentGatewayAdapter implements PaymentGateway {
     private record SimulatorRequest(BigDecimal value, String code, String operationKey) {}
     private record SimulatorResponse(String result, String reference, String message) {}
 
-    private static final class SimulatorUnavailableException extends RuntimeException {
-        private SimulatorUnavailableException(int status) {
-            super("El simulador respondió con estado HTTP " + status);
-        }
-    }
 }

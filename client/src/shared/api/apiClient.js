@@ -1,19 +1,53 @@
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? '';
+let labAuthorization = '';
+
+export function setLabCredentials(username, password) {
+  labAuthorization = username && password
+    ? `Basic ${encodeBasicCredentials(username, password)}`
+    : '';
+}
+
+function encodeBasicCredentials(username, password) {
+  const bytes = new TextEncoder().encode(`${username}:${password}`);
+  const binary = Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
+  return btoa(binary);
+}
 
 export class ApiRequestError extends Error {
-  constructor({ status, code, message, correlationId }) {
+  constructor({ status, code, message, requestId, correlationId }) {
     super(message);
     this.name = 'ApiRequestError';
     this.status = status;
     this.code = code;
-    this.correlationId = correlationId;
+    this.correlationId = requestId ?? correlationId;
   }
 }
 
 export async function requestJson(path, options = {}) {
+  const method = (options.method ?? 'GET').toUpperCase();
+  const headers = { Accept: 'application/json', ...options.headers };
+  if (path.startsWith('/api/demo/laboratory') && labAuthorization) {
+    headers.Authorization = labAuthorization;
+  }
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    // Spring's default CSRF handler expects the masked token returned by the endpoint.
+    const csrfResponse = await fetch(`${apiBaseUrl}/api/csrf`, {
+      headers: { Accept: 'application/json' },
+      credentials: 'same-origin',
+    });
+    const csrfPayload = await csrfResponse.json().catch(() => ({}));
+    if (!csrfResponse.ok || !csrfPayload.token) {
+      throw new ApiRequestError({
+        status: csrfResponse.status,
+        code: 'CSRF_TOKEN_UNAVAILABLE',
+        message: 'No se pudo preparar la solicitud segura. Intenta nuevamente.',
+      });
+    }
+    headers['X-XSRF-TOKEN'] = csrfPayload.token;
+  }
   const response = await fetch(`${apiBaseUrl}${path}`, {
     ...options,
-    headers: { Accept: 'application/json', ...options.headers },
+    headers,
   });
 
   if (!response.ok) {
@@ -22,11 +56,10 @@ export async function requestJson(path, options = {}) {
       status: response.status,
       code: payload.code ?? 'REQUEST_FAILED',
       message: payload.message ?? 'No se pudo completar la solicitud.',
-      correlationId: payload.correlationId ?? response.headers.get('X-Correlation-ID'),
+      requestId: payload.requestId ?? payload.correlationId ?? response.headers.get('X-Correlation-ID'),
     });
   }
 
   if (response.status === 204) return null;
   return response.json();
 }
-
