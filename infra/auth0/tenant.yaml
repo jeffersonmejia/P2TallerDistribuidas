@@ -1,0 +1,78 @@
+# ==============================================================================
+# Auth0 Declarative Tenant Configuration (Security as Code) — Restaurant DBMS
+# Deployed via `infra/auth0/deploy.sh` using `auth0-deploy-cli`
+# No secrets or real credentials are stored in this file.
+# ==============================================================================
+
+tenant:
+  friendly_name: Restaurant DBMS Federated Auth
+  default_directory: Username-Password-Authentication
+  enabled_locales:
+    - en
+    - es
+
+clients:
+  - name: Restaurant DBMS - Web
+    description: Regular Web Application for Restaurant DBMS OIDC/OAuth2 Authentication
+    app_type: regular_web
+    oidc_conformant: true
+    callbacks:
+      - http://127.0.0.1:8080/api/auth/auth0/callback
+      - http://localhost:8080/api/auth/auth0/callback
+    allowed_logout_urls:
+      - http://127.0.0.1:5173
+      - http://127.0.0.1:5173/security
+      - http://localhost:5173
+      - http://localhost:5173/security
+    web_origins:
+      - http://127.0.0.1:5173
+      - http://localhost:5173
+    allowed_origins:
+      - http://127.0.0.1:5173
+      - http://localhost:5173
+    grant_types:
+      - authorization_code
+      - refresh_token
+      - client_credentials
+      - password
+      - http://auth0.com/oauth/grant-type/password-realm
+    jwt_configuration:
+      alg: RS256
+      lifetime_in_seconds: 36000
+      secret_encoded: false
+    token_endpoint_auth_method: client_secret_post
+    is_first_party: true
+
+resourceServers:
+  - name: Restaurant DBMS Protected API
+    identifier: '##API_AUDIENCE##'
+    signing_alg: RS256
+    allow_offline_access: true
+    skip_consent_for_verifiable_first_party_clients: true
+    enforce_policies: true
+    token_dialect: access_token_authz
+    token_lifetime: 86400
+    token_lifetime_for_web: 7200
+    scopes:
+      - value: read:orders
+        description: Read restaurant orders and protected profile summary
+      - value: write:orders
+        description: Manage restaurant orders and execute protected order operations
+      - value: read:audit
+        description: Read security and payment audit logs
+
+roles:
+  - name: Restaurant Viewer
+    description: Read-only operator allowed to inspect orders and profile
+    permissions:
+      - permission_name: read:orders
+        resource_server_identifier: '##API_AUDIENCE##'
+  - name: Restaurant Admin
+    description: Privileged administrator allowed to manage orders and inspect audit logs
+    permissions:
+      - permission_name: read:orders
+        resource_server_identifier: '##API_AUDIENCE##'
+      - permission_name: write:orders
+        resource_server_identifier: '##API_AUDIENCE##'
+      - permission_name: read:audit
+        resource_server_identifier: '##API_AUDIENCE##'

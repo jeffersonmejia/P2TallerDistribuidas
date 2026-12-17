@@ -1,10 +1,19 @@
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? '';
 let labAuthorization = '';
+let bearerToken = '';
 
 export function setLabCredentials(username, password) {
   labAuthorization = username && password
     ? `Basic ${encodeBasicCredentials(username, password)}`
     : '';
+}
+
+export function setBearerToken(token) {
+  bearerToken = token ? token.trim() : '';
+}
+
+export function getBearerToken() {
+  return bearerToken;
 }
 
 function encodeBasicCredentials(username, password) {
@@ -26,10 +35,15 @@ export class ApiRequestError extends Error {
 export async function requestJson(path, options = {}) {
   const method = (options.method ?? 'GET').toUpperCase();
   const headers = { Accept: 'application/json', ...options.headers };
+  const isFederatedRoute = path.startsWith('/api/auth') || path.startsWith('/api/secure');
+
   if (path.startsWith('/api/demo/laboratory') && labAuthorization) {
     headers.Authorization = labAuthorization;
+  } else if (isFederatedRoute && bearerToken && !headers.Authorization) {
+    headers.Authorization = `Bearer ${bearerToken}`;
   }
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !isFederatedRoute) {
     // Spring's default CSRF handler expects the masked token returned by the endpoint.
     const csrfResponse = await fetch(`${apiBaseUrl}/api/csrf`, {
       headers: { Accept: 'application/json' },
@@ -47,6 +61,7 @@ export async function requestJson(path, options = {}) {
   }
   const response = await fetch(`${apiBaseUrl}${path}`, {
     ...options,
+    credentials: 'same-origin',
     headers,
   });
 

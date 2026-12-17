@@ -1,11 +1,12 @@
 import { NavLink } from 'react-router-dom';
-import { ClipboardList, FlaskConical, ScrollText } from 'lucide-react';
+import { ClipboardList, FlaskConical, ScrollText, ShieldCheck } from 'lucide-react';
 import styles from './AppShell.module.css';
 
 const links = [
   { to: '/orders', label: 'Órdenes', Icon: ClipboardList },
   { to: '/audit', label: 'Auditoría', Icon: ScrollText },
   { to: '/laboratory', label: 'Laboratorio', Icon: FlaskConical },
+  { to: '/security', label: 'Seguridad', Icon: ShieldCheck },
 ];
 
 export default function AppShell({ children }) {
