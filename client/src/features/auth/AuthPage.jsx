@@ -3,29 +3,42 @@ import {
   AlertCircle,
   CheckCircle2,
   KeyRound,
-  LogIn,
   LogOut,
   RefreshCw,
-  ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
+  UserCheck,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { requestJson } from '../../shared/api/apiClient.js';
 import { useAuth } from './useAuth.js';
 import styles from './AuthPage.module.css';
 
+const TABS = [
+  { id: 'accounts', label: 'Cuentas y sesión', Icon: UserCheck },
+  { id: 'tokens', label: 'Tokens JWT', Icon: KeyRound },
+  { id: 'access', label: 'Permisos API', Icon: SlidersHorizontal },
+];
+
+const PROVIDERS = [
+  { id: 'google', label: 'Google' },
+  { id: 'github', label: 'GitHub' },
+  { id: 'auth0', label: 'Auth0' },
+];
+
 const PROTECTED_ENDPOINTS = [
-  { id: 'profile', method: 'GET', path: '/api/secure/profile', label: 'Perfil federado (sesión o Bearer)' },
-  { id: 'orders', method: 'GET', path: '/api/secure/orders', label: 'Órdenes protegidas (read:orders)' },
-  { id: 'audit', method: 'GET', path: '/api/secure/audit-logs', label: 'Auditoría protegida (read:audit)' },
-  { id: 'checkpoint', method: 'POST', path: '/api/secure/orders/checkpoint', label: 'Checkpoint admin (write:orders)' },
-  { id: 'auth0-orders', method: 'GET', path: '/api/secure/auth0/orders', label: 'Auth0 RS256 JWKS: Órdenes' },
-  { id: 'auth0-audit', method: 'GET', path: '/api/secure/auth0/audit-logs', label: 'Auth0 RS256 JWKS: Auditoría' },
+  { id: 'profile', method: 'GET', path: '/api/secure/profile', label: 'Perfil de usuario' },
+  { id: 'orders', method: 'GET', path: '/api/secure/orders', label: 'Órdenes (read:orders)' },
+  { id: 'audit', method: 'GET', path: '/api/secure/audit-logs', label: 'Auditoría (read:audit)' },
+  { id: 'checkpoint', method: 'POST', path: '/api/secure/orders/checkpoint', label: 'Checkpoint (write:orders)' },
+  { id: 'auth0-orders', method: 'GET', path: '/api/secure/auth0/orders', label: 'Auth0 · Órdenes' },
+  { id: 'auth0-audit', method: 'GET', path: '/api/secure/auth0/audit-logs', label: 'Auth0 · Auditoría' },
 ];
 
 export default function AuthPage() {
   const {
     status,
+    user,
     providers,
     token,
     applyToken,
@@ -36,6 +49,7 @@ export default function AuthPage() {
   } = useAuth();
   const navigate = useNavigate();
 
+  const [activeTab, setActiveTab] = useState('accounts');
   const [decodedResult, setDecodedResult] = useState(null);
   const [apiResponse, setApiResponse] = useState(null);
   const [feedback, setFeedback] = useState('');
@@ -47,9 +61,9 @@ export default function AuthPage() {
     const loginProvider = params.get('login');
     const authError = params.get('authError');
     if (loginProvider) {
-      setFeedback(`Sesión federada iniciada correctamente con ${loginProvider}.`);
+      setFeedback(`Sesión iniciada con ${loginProvider}.`);
     } else if (authError) {
-      setError(`Error en autenticación federada: ${authError}`);
+      setError(`Error de autenticación: ${authError}`);
     }
   }, []);
 
@@ -72,7 +86,7 @@ export default function AuthPage() {
     try {
       const data = await loginWithLocalJwt(role);
       setDecodedResult(data.decoded);
-      setFeedback(`JWT local HS256 emitido para rol "${role}" (jti: ${data.jti}).`);
+      setFeedback(`Token JWT emitido para rol "${role}" (jti: ${data.jti}).`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -87,7 +101,7 @@ export default function AuthPage() {
     try {
       const data = await loginWithAuth0Token(role);
       setDecodedResult(data.decodedAccessToken);
-      setFeedback(`Token RS256 de Auth0 obtenido para rol "${role}".`);
+      setFeedback(`Token de Auth0 obtenido para rol "${role}".`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -123,7 +137,7 @@ export default function AuthPage() {
         body: JSON.stringify({ token }),
       });
       setApiResponse({ endpoint: 'POST /api/auth/jwt/verify', status: 200, body: data });
-      setFeedback('Firma criptográfica HS256 y claims verificados.');
+      setFeedback('Firma y vigencia verificadas correctamente.');
     } catch (err) {
       setError(`${err.status ?? ''} ${err.code ?? ''}: ${err.message}`);
     } finally {
@@ -161,15 +175,32 @@ export default function AuthPage() {
     }
   };
 
+  const activeProvider = String(status?.user?.provider ?? user?.provider ?? '').toLowerCase();
+
+  const handleToggleProvider = async (providerId, isConnected) => {
+    if (busy) return;
+    if (isConnected) {
+      await handleLogout();
+      return;
+    }
+    window.location.assign(`/api/auth/${providerId}`);
+  };
+
+  const sessionSummary = status?.authenticated
+    ? `${status.user?.name || user?.name} · ${status.user?.provider}`
+    : user?.name
+      ? `${user.name} · token activo`
+      : 'Sesión activa';
+
   return (
     <section className={styles.page} aria-labelledby="security-title">
       <header className={styles.header}>
         <div>
-          <h1 id="security-title">Seguridad y Tokens</h1>
-          <p>OAuth 2.0, OIDC, JWT local HS256, revocación y verificación RBAC en servidor.</p>
+          <h1 id="security-title">Seguridad</h1>
+          <p>Administra tus inicios de sesión, tokens y permisos.</p>
         </div>
         <button className={styles.secondaryButton} onClick={handleRefresh} disabled={busy}>
-          <RefreshCw size={15} strokeWidth={1.7} /> Actualizar estado
+          <RefreshCw size={15} strokeWidth={1.7} /> Actualizar
         </button>
       </header>
 
@@ -186,115 +217,151 @@ export default function AuthPage() {
         </div>
       )}
 
-      <div className={styles.grid}>
-        <article className={styles.card}>
-          <h2><LogIn size={17} strokeWidth={1.7} /> Proveedores Federados</h2>
-          <p className={styles.muted}>
-            Sesión OAuth: {status?.authenticated ? `${status.user?.name} (${status.user?.provider})` : 'Sesión por token local'}
-          </p>
-          <div className={styles.providerList}>
-            <a
-              className={`${styles.providerLink} ${!providers.google ? styles.disabledLink : ''}`}
-              href={providers.google ? '/api/auth/google' : undefined}
-              aria-disabled={!providers.google}
-            >
-              Google OIDC ({providers.google ? 'Configurado' : 'Pendiente .env'})
-            </a>
-            <a
-              className={`${styles.providerLink} ${!providers.github ? styles.disabledLink : ''}`}
-              href={providers.github ? '/api/auth/github' : undefined}
-              aria-disabled={!providers.github}
-            >
-              GitHub OAuth 2.0 ({providers.github ? 'Configurado' : 'Pendiente .env'})
-            </a>
-            <a
-              className={`${styles.providerLink} ${!providers.auth0 ? styles.disabledLink : ''}`}
-              href={providers.auth0 ? '/api/auth/auth0' : undefined}
-              aria-disabled={!providers.auth0}
-            >
-              Auth0 Universal Login ({providers.auth0 ? 'Configurado' : 'Pendiente .env'})
-            </a>
-          </div>
-          <div className={styles.actions}>
+      <div className={styles.settingsShell}>
+        <nav className={styles.subNav} aria-label="Secciones de seguridad">
+          {TABS.map(({ id, label, Icon }) => (
             <button
-              className={styles.secondaryButton}
-              onClick={() => handleAuth0RoleToken('viewer')}
-              disabled={busy || !providers.auth0}
+              key={id}
+              type="button"
+              className={`${styles.subNavItem} ${activeTab === id ? styles.subNavActive : ''}`}
+              onClick={() => setActiveTab(id)}
+              aria-current={activeTab === id ? 'page' : undefined}
             >
-              Auth0 Token Viewer
-            </button>
-            <button
-              className={styles.secondaryButton}
-              onClick={() => handleAuth0RoleToken('admin')}
-              disabled={busy || !providers.auth0}
-            >
-              Auth0 Token Admin
-            </button>
-            <button className={styles.dangerButton} onClick={handleLogout} disabled={busy}>
-              <LogOut size={15} strokeWidth={1.7} /> Cerrar sesión y revocar
-            </button>
-          </div>
-        </article>
-
-        <article className={styles.card}>
-          <h2><KeyRound size={17} strokeWidth={1.7} /> Consola JWT Local (HS256)</h2>
-          <div className={styles.actions}>
-            <button className={styles.primaryButton} onClick={() => handleIssueLocalJwt('viewer')} disabled={busy}>
-              Emitir JWT Viewer
-            </button>
-            <button className={styles.primaryButton} onClick={() => handleIssueLocalJwt('admin')} disabled={busy}>
-              Emitir JWT Admin
-            </button>
-            <button className={styles.secondaryButton} onClick={handleDecodeJwt} disabled={busy || !token.trim()}>
-              Decodificar Base64URL
-            </button>
-            <button className={styles.secondaryButton} onClick={handleVerifyJwt} disabled={busy || !token.trim()}>
-              <ShieldCheck size={15} strokeWidth={1.7} /> Verificar firma
-            </button>
-          </div>
-          <label className={styles.label} htmlFor="bearer-token-input">Token Bearer activo</label>
-          <textarea
-            id="bearer-token-input"
-            className={styles.textarea}
-            rows={4}
-            value={token}
-            onChange={(event) => applyToken(event.target.value)}
-            placeholder="Emite un JWT local, solicita uno de Auth0 o pega un token Bearer aquí..."
-          />
-        </article>
-      </div>
-
-      <article className={styles.card}>
-        <h2><ShieldAlert size={17} strokeWidth={1.7} /> Matriz de Endpoints Protegidos (RBAC)</h2>
-        <div className={styles.endpointGrid}>
-          {PROTECTED_ENDPOINTS.map((endpoint) => (
-            <button
-              key={endpoint.id}
-              className={styles.endpointButton}
-              onClick={() => handleCallProtected(endpoint)}
-              disabled={busy}
-            >
-              <span className={styles.method}>{endpoint.method}</span>
-              <span>{endpoint.label}</span>
-              <small>{endpoint.path}</small>
+              <Icon size={17} strokeWidth={1.7} aria-hidden="true" />
+              <span>{label}</span>
             </button>
           ))}
-        </div>
-      </article>
+        </nav>
 
-      <div className={styles.grid}>
-        <article className={styles.card}>
-          <h2>Estructura Decodificada (Header / Payload)</h2>
-          <pre className={styles.codeBlock}>
-            {decodedResult ? JSON.stringify(decodedResult, null, 2) : 'Aún no se ha decodificado ningún token.'}
-          </pre>
-        </article>
-        <article className={styles.card}>
-          <h2>Última Respuesta de API Protegida</h2>
-          <pre className={styles.codeBlock}>
-            {apiResponse ? JSON.stringify(apiResponse, null, 2) : 'Ejecuta un endpoint protegido para inspeccionar el código HTTP y payload.'}
-          </pre>
-        </article>
+        <div className={styles.panelArea}>
+          {activeTab === 'accounts' && (
+            <div className={styles.stack}>
+              <article className={styles.card}>
+                <div className={styles.cardHead}>
+                  <h2>Sesión actual</h2>
+                  <span className={styles.statusPill}>{sessionSummary}</span>
+                </div>
+                <div className={styles.listGroup}>
+                  {PROVIDERS.map((provider) => {
+                    const isConfigured = Boolean(providers[provider.id]);
+                    const isConnected = activeProvider === provider.id;
+                    return (
+                      <div key={provider.id} className={`${styles.listRow} ${!isConfigured ? styles.disabledLink : ''}`}>
+                        <div>
+                          <strong>{provider.label}</strong>
+                          <small className={isConnected ? styles.connectedNote : ''}>
+                            {isConnected ? 'Conectado' : isConfigured ? 'Disponible' : 'No configurado'}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isConnected}
+                          aria-label={`${provider.label}: ${isConnected ? 'Conectado' : 'Conectar'}`}
+                          className={`${styles.toggle} ${isConnected ? styles.toggleOn : ''}`}
+                          onClick={() => handleToggleProvider(provider.id, isConnected)}
+                          disabled={busy || !isConfigured}
+                        >
+                          <span className={styles.toggleThumb} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </article>
+
+              <article className={styles.card}>
+                <h2>Sesión y revocación</h2>
+                <div className={styles.actions}>
+                  <button
+                    className={styles.secondaryButton}
+                    onClick={() => handleAuth0RoleToken('viewer')}
+                    disabled={busy || !providers.auth0}
+                  >
+                    Auth0 Viewer
+                  </button>
+                  <button
+                    className={styles.secondaryButton}
+                    onClick={() => handleAuth0RoleToken('admin')}
+                    disabled={busy || !providers.auth0}
+                  >
+                    Auth0 Admin
+                  </button>
+                  <button className={styles.dangerButton} onClick={handleLogout} disabled={busy}>
+                    <LogOut size={15} strokeWidth={1.7} /> Cerrar sesión y revocar
+                  </button>
+                </div>
+              </article>
+            </div>
+          )}
+
+          {activeTab === 'tokens' && (
+            <div className={styles.stack}>
+              <article className={styles.card}>
+                <h2>Gestión de JWT</h2>
+                <div className={styles.actions}>
+                  <button className={styles.primaryButton} onClick={() => handleIssueLocalJwt('viewer')} disabled={busy}>
+                    Emitir JWT Viewer
+                  </button>
+                  <button className={styles.primaryButton} onClick={() => handleIssueLocalJwt('admin')} disabled={busy}>
+                    Emitir JWT Admin
+                  </button>
+                  <button className={styles.secondaryButton} onClick={handleDecodeJwt} disabled={busy || !token.trim()}>
+                    Decodificar
+                  </button>
+                  <button className={styles.secondaryButton} onClick={handleVerifyJwt} disabled={busy || !token.trim()}>
+                    <ShieldCheck size={15} strokeWidth={1.7} /> Verificar firma
+                  </button>
+                </div>
+                <label className={styles.label} htmlFor="bearer-token-input">Token activo</label>
+                <textarea
+                  id="bearer-token-input"
+                  className={styles.textarea}
+                  rows={4}
+                  value={token}
+                  onChange={(event) => applyToken(event.target.value)}
+                  placeholder="Pega o emite un token Bearer..."
+                />
+              </article>
+
+              {decodedResult && (
+                <article className={styles.card}>
+                  <h2>Contenido decodificado</h2>
+                  <pre className={styles.codeBlock}>{JSON.stringify(decodedResult, null, 2)}</pre>
+                </article>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'access' && (
+            <div className={styles.stack}>
+              <article className={styles.card}>
+                <h2>Verificación de permisos</h2>
+                <div className={styles.endpointGrid}>
+                  {PROTECTED_ENDPOINTS.map((endpoint) => (
+                    <button
+                      key={endpoint.id}
+                      className={styles.endpointButton}
+                      onClick={() => handleCallProtected(endpoint)}
+                      disabled={busy}
+                    >
+                      <span className={styles.method}>{endpoint.method}</span>
+                      <span>{endpoint.label}</span>
+                      <small>{endpoint.path}</small>
+                    </button>
+                  ))}
+                </div>
+              </article>
+
+              {apiResponse && (
+                <article className={styles.card}>
+                  <h2>Respuesta</h2>
+                  <pre className={styles.codeBlock}>{JSON.stringify(apiResponse, null, 2)}</pre>
+                </article>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );

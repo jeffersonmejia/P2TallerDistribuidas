@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, AlertCircle, Check, Clock3, LoaderCircle, Play, RefreshCw, ShieldAlert } from 'lucide-react';
-import { requestJson } from '../../shared/api/apiClient.js';
-import { useAuth } from '../auth/useAuth.js';
+import { Activity, AlertCircle, Check, Clock3, KeyRound, LoaderCircle, Play, RefreshCw, X } from 'lucide-react';
+import { requestJson, setLabCredentials } from '../../shared/api/apiClient.js';
 import styles from './LaboratoryPage.module.css';
 
 const time = new Intl.DateTimeFormat('es-EC', { dateStyle: 'medium', timeStyle: 'medium' });
@@ -11,13 +10,16 @@ const groups = [
 ];
 
 export default function LaboratoryPage() {
-  const { user } = useAuth();
   const [scenarios, setScenarios] = useState([]);
   const [status, setStatus] = useState(null);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [orderId, setOrderId] = useState('');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [labUsername, setLabUsername] = useState('');
+  const [labPassword, setLabPassword] = useState('');
+  const [credentialsSet, setCredentialsSet] = useState(false);
 
   const refresh = useCallback(async () => {
     setError('');
@@ -28,8 +30,12 @@ export default function LaboratoryPage() {
       ]);
       setScenarios(availableScenarios);
       setStatus(currentStatus);
+      setAuthModalOpen(false);
     } catch (requestError) {
       setError(requestError.message);
+      if (requestError.status === 401) {
+        setAuthModalOpen(true);
+      }
     }
   }, []);
 
@@ -49,6 +55,9 @@ export default function LaboratoryPage() {
       await refresh();
     } catch (requestError) {
       setError(requestError.message);
+      if (requestError.status === 401) {
+        setAuthModalOpen(true);
+      }
     } finally {
       setBusy('');
     }
@@ -64,34 +73,55 @@ export default function LaboratoryPage() {
       await refresh();
     } catch (requestError) {
       setError(requestError.message);
+      if (requestError.status === 401) {
+        setAuthModalOpen(true);
+      }
     } finally {
       setBusy('');
     }
   }
 
+  async function submitLabCredentials(event) {
+    event.preventDefault();
+    setLabCredentials(labUsername.trim(), labPassword);
+    setCredentialsSet(Boolean(labUsername.trim() && labPassword));
+    setLabPassword('');
+    await refresh();
+  }
+
+  async function clearLabAccess() {
+    setLabCredentials('', '');
+    setCredentialsSet(false);
+    setLabUsername('');
+    setLabPassword('');
+    setAuthModalOpen(false);
+    await refresh();
+  }
+
   const byId = Object.fromEntries(scenarios.map((scenario) => [scenario.id, scenario]));
-  const sessionRole = user?.role ? `Rol activo: ${user.role}.` : 'Sesión única activa.';
 
   return (
     <section className={styles.page} aria-labelledby="lab-title">
       <header className={styles.header}>
         <div>
           <h1 id="lab-title">Laboratorio</h1>
-          <p>Escenarios académicos con datos consultados directamente en PostgreSQL.</p>
+          <p>Escenarios de consistencia y resiliencia.</p>
         </div>
-        <button className={styles.refresh} type="button" onClick={refresh} disabled={Boolean(busy)}>
-          <RefreshCw size={16} strokeWidth={1.7} /> Actualizar estado
-        </button>
+        <div className={styles.headerActions}>
+          <button
+            className={styles.secondaryAction}
+            type="button"
+            onClick={() => setAuthModalOpen(true)}
+            disabled={Boolean(busy)}
+          >
+            <KeyRound size={15} strokeWidth={1.7} />
+            {credentialsSet ? 'Operador conectado' : 'Acceso operador'}
+          </button>
+          <button className={styles.refresh} type="button" onClick={refresh} disabled={Boolean(busy)}>
+            <RefreshCw size={16} strokeWidth={1.7} /> Actualizar
+          </button>
+        </div>
       </header>
-      <div className={styles.demoBanner}>
-        <ShieldAlert size={20} strokeWidth={1.7} />
-        <div>
-          <strong>Modo demo local · sin cobros reales</strong>
-          <span>
-            Los escenarios escriben órdenes de laboratorio y usan el simulador HTTP local. Actor de auditoría: DEMO_OPERATOR. {sessionRole}
-          </span>
-        </div>
-      </div>
       {error && <div className={styles.error} role="alert"><AlertCircle size={18} strokeWidth={1.7} />{error}</div>}
       <section className={styles.stateBar} aria-label="Estado de servicios">
         <div>
@@ -183,6 +213,64 @@ export default function LaboratoryPage() {
             <span>Breaker: {result.breakerBefore.state} → {result.breakerAfter.state}</span>
           </div>
         </section>
+      )}
+
+      {authModalOpen && (
+        <div className={styles.modalOverlay} role="presentation" onClick={() => setAuthModalOpen(false)}>
+          <div
+            className={styles.modalCard}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lab-auth-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 id="lab-auth-title">Acceso de operador</h2>
+                <p>Ingresa credenciales de laboratorio para ejecutar escenarios.</p>
+              </div>
+              <button
+                type="button"
+                className={styles.modalClose}
+                aria-label="Cerrar"
+                onClick={() => setAuthModalOpen(false)}
+              >
+                <X size={18} strokeWidth={1.7} />
+              </button>
+            </div>
+            <form className={styles.modalForm} onSubmit={submitLabCredentials}>
+              <label className={styles.modalField}>
+                <span>Usuario</span>
+                <input
+                  autoComplete="username"
+                  value={labUsername}
+                  onChange={(event) => setLabUsername(event.target.value)}
+                  placeholder="lab-operator"
+                  required
+                />
+              </label>
+              <label className={styles.modalField}>
+                <span>Contraseña</span>
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={labPassword}
+                  onChange={(event) => setLabPassword(event.target.value)}
+                  placeholder="••••••••••••"
+                  required
+                />
+              </label>
+              <div className={styles.modalActions}>
+                {credentialsSet && (
+                  <button type="button" className={styles.secondaryAction} onClick={clearLabAccess}>
+                    Usar sesión actual
+                  </button>
+                )}
+                <button type="submit" className={styles.refresh}>Conectar</button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </section>
   );

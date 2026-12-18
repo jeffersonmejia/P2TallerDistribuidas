@@ -86,7 +86,7 @@ export default function LoginPage() {
           </div>
           <h1 id="login-title" className={styles.title}>Restaurant DBMS</h1>
           <p className={styles.subtitle}>
-            Inicia sesión para gestionar órdenes, auditoría y laboratorio.
+            Inicia sesión para continuar.
           </p>
         </header>
 

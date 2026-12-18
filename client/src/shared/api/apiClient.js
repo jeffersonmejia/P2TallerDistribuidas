@@ -34,7 +34,7 @@ export class ApiRequestError extends Error {
 
 export async function requestJson(path, options = {}) {
   const method = (options.method ?? 'GET').toUpperCase();
-  const headers = { Accept: 'application/json', ...options.headers };
+  const headers = { Accept: 'application/json', 'X-Requested-With': 'fetch', ...options.headers };
   const isFederatedRoute = path.startsWith('/api/auth') || path.startsWith('/api/secure');
 
   if (path.startsWith('/api/demo/laboratory') && labAuthorization) {

@@ -53,14 +53,16 @@ describe('AuthPage (integration)', () => {
       </MemoryRouter>
     );
 
+    await user.click(screen.getByRole('button', { name: /Tokens JWT/i }));
     await user.click(screen.getByRole('button', { name: 'Emitir JWT Admin' }));
     expect(loginWithLocalJwt).toHaveBeenCalledWith('admin');
-    expect(await screen.findByText(/JWT local HS256 emitido para rol "admin"/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Token JWT emitido para rol "admin"/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Verificar firma/i }));
-    expect(await screen.findByText(/Firma criptográfica HS256 y claims verificados/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Firma y vigencia verificadas correctamente/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Órdenes protegidas/i }));
+    await user.click(screen.getByRole('button', { name: /Permisos API/i }));
+    await user.click(screen.getByRole('button', { name: /Órdenes \(read:orders\)/i }));
     expect(await screen.findByText(/"endpoint": "GET \/api\/secure\/orders"/)).toBeInTheDocument();
   });
 });

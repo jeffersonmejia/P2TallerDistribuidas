@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Check, Clock3, LoaderCircle, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, Clock3, LoaderCircle, RefreshCw } from 'lucide-react';
 import { requestJson } from '../../shared/api/apiClient.js';
 import styles from './AuditPage.module.css';
 
@@ -30,12 +30,11 @@ export default function AuditPage() {
 
   return <section className={styles.page} aria-labelledby="audit-title">
     <header className={styles.header}>
-      <div><h1 id="audit-title">Auditoría</h1><p>Intentos de pago y confirmaciones que quedaron registradas en PostgreSQL.</p></div>
+      <div><h1 id="audit-title">Auditoría</h1><p>Historial de actividad y pagos.</p></div>
       <button className={styles.refresh} onClick={refresh} disabled={loading}><RefreshCw size={17} className={loading ? styles.spin : ''}/> Actualizar</button>
     </header>
     {error && <div className={styles.error} role="alert"><AlertCircle size={18}/>{error}</div>}
     {updatedAt && !error && <p className={styles.updated}><Clock3 size={15}/> Actualizado {dateTime.format(updatedAt)}</p>}
-    <div className={styles.summary}><ShieldCheck size={20}/><span>El resultado del intento se registra aparte de la transacción del pago. Solo “Orden completada” representa un pago confirmado tras commit.</span></div>
     <div className={styles.tableWrap}>
       <table><thead><tr><th scope="col">Fecha y hora</th><th scope="col">Evento</th><th scope="col">Resultado</th><th scope="col">Orden</th><th scope="col">Actor</th><th scope="col">Correlación</th></tr></thead>
         <tbody>{loading ? <tr><td colSpan="6" className={styles.message}><LoaderCircle className={styles.spin} size={20}/> Cargando auditoría…</td></tr> : events.length ? events.map((event) => <tr key={event.id}>

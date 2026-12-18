@@ -11,6 +11,7 @@
     "client:lint": "pnpm --filter restaurant-client lint",
     "client:test": "pnpm --filter restaurant-client test",
     "client:build": "pnpm --filter restaurant-client build",
+    "security:test": "node scripts/test-security.mjs",
     "simulator:start": "pnpm --filter restaurant-payment-simulator start",
     "simulator:test": "pnpm --filter restaurant-payment-simulator test",
     "sheets:test": "node --test integrations/google-apps-script/Code.test.js",

@@ -102,8 +102,9 @@ public class DemoSecurityConfiguration {
         return (request, response, exception) -> {
             logger.warn("Rejected unauthenticated request method={} path={} requestId={}", request.getMethod(),
                     request.getRequestURI(), MDC.get(CorrelationIdFilter.MDC_KEY));
+            boolean isFetch = "fetch".equalsIgnoreCase(request.getHeader("X-Requested-With"));
             writeError(mapper, response, HttpStatus.UNAUTHORIZED,
-                    "AUTHENTICATION_REQUIRED", "Se requieren credenciales válidas para esta operación.");
+                    "AUTHENTICATION_REQUIRED", "Se requieren credenciales válidas para esta operación.", !isFetch);
         };
     }
 
@@ -113,15 +114,16 @@ public class DemoSecurityConfiguration {
             logger.warn("Authorization denied method={} path={} requestId={}", request.getMethod(),
                     request.getRequestURI(), MDC.get(CorrelationIdFilter.MDC_KEY));
             writeError(mapper, response, HttpStatus.FORBIDDEN,
-                    "INSUFFICIENT_PERMISSIONS", "No tienes permisos para realizar esta operación.");
+                    "INSUFFICIENT_PERMISSIONS", "No tienes permisos para realizar esta operación.", false);
         };
     }
 
     private static void writeError(ObjectMapper mapper, jakarta.servlet.http.HttpServletResponse response,
-                                   HttpStatus status, String code, String message) throws IOException {
+                                   HttpStatus status, String code, String message,
+                                   boolean sendBasicChallenge) throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        if (status == HttpStatus.UNAUTHORIZED) {
+        if (status == HttpStatus.UNAUTHORIZED && sendBasicChallenge) {
             response.setHeader("WWW-Authenticate", "Basic realm=\"Restaurant DBMS laboratory\", charset=\"UTF-8\"");
         }
         mapper.writeValue(response.getOutputStream(), new ApiError(Instant.now(), status.value(), code, message,

@@ -73,6 +73,7 @@ public class Auth0OAuth2ClientAdapter implements OAuth2ProviderClientPort, Auth0
                 + "&redirect_uri=" + encode(cfg.getCallbackUrl())
                 + "&scope=" + encode(DEFAULT_SCOPE)
                 + "&audience=" + encode(cfg.getAudience())
+                + "&prompt=login"
                 + "&state=" + encode(state);
     }
 

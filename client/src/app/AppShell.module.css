@@ -123,22 +123,46 @@
   gap: 10px;
   padding: 8px 10px;
   border-radius: 18px;
+  text-decoration: none;
+  color: inherit;
   background: rgba(255, 255, 255, 0.48);
   border: 1px solid rgba(255, 255, 255, 0.65);
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+
+.userCard:hover,
+.userCardActive {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(255, 255, 255, 0.95);
+}
+
+.avatar,
+.avatarImg {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.92);
 }
 
 .avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  flex-shrink: 0;
   display: grid;
   place-items: center;
   font-size: 0.78rem;
   font-weight: 700;
   color: #004b9f;
   background: linear-gradient(145deg, rgba(167, 212, 255, 0.85), rgba(255, 255, 255, 0.9));
-  border: 1px solid rgba(255, 255, 255, 0.9);
+}
+
+.avatarImg {
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.userChevron {
+  margin-left: auto;
+  color: var(--on-surface-variant);
+  flex-shrink: 0;
 }
 
 .userMeta {

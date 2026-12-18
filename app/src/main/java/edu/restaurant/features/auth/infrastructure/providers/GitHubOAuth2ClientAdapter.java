@@ -64,6 +64,7 @@ public class GitHubOAuth2ClientAdapter implements OAuth2ProviderClientPort {
                 + "?client_id=" + encode(cfg.getClientId())
                 + "&redirect_uri=" + encode(cfg.getCallbackUrl())
                 + "&scope=" + encode("read:user user:email")
+                + "&prompt=select_account"
                 + "&state=" + encode(state);
     }
 

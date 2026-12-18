@@ -4,6 +4,7 @@ import OrdersPage from '../features/orders/OrdersPage.jsx';
 import AuditPage from '../features/audit/AuditPage.jsx';
 import LaboratoryPage from '../features/demonstrations/LaboratoryPage.jsx';
 import AuthPage from '../features/auth/AuthPage.jsx';
+import ProfilePage from '../features/auth/ProfilePage.jsx';
 import LoginPage from '../features/auth/LoginPage.jsx';
 import { AuthProvider } from '../features/auth/AuthContext.jsx';
 import { useAuth } from '../features/auth/useAuth.js';
@@ -61,6 +62,7 @@ function SessionGate() {
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/laboratory" element={<LaboratoryPage />} />
         <Route path="/security" element={<AuthPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
         <Route
           path="*"
           element={(
