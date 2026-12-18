@@ -5,6 +5,9 @@ coverage/
 *.log
 *.tmp
 *.txt
+*.md
+!README.md
+!**/README.md
 .env
 .env.*
 !.env.example
