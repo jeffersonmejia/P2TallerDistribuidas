@@ -9,6 +9,7 @@
   "scripts": {
     "client:dev": "pnpm --filter restaurant-client dev",
     "client:lint": "pnpm --filter restaurant-client lint",
+    "client:test": "pnpm --filter restaurant-client test",
     "client:build": "pnpm --filter restaurant-client build",
     "simulator:start": "pnpm --filter restaurant-payment-simulator start",
     "simulator:test": "pnpm --filter restaurant-payment-simulator test",

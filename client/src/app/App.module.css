@@ -1,4 +1,42 @@
-.page { max-width: 1080px; margin: 0 auto; }
-.page h1 { margin: 0 0 28px; color: var(--on-surface); font-size: clamp(2rem, 4vw, 2.75rem); line-height: 1.15; letter-spacing: -.035em; font-weight: 650; }
-.emptyState { min-height: 180px; display: grid; place-items: center; margin: 0; padding: 32px; border: 1px dashed var(--outline-variant); border-radius: 20px; color: var(--on-surface-variant); text-align: center; }
+.page {
+  display: grid;
+  gap: 12px;
+  padding: 28px;
+  border-radius: 26px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+}
 
+.page h1 {
+  margin: 0;
+  font-size: 1.45rem;
+  letter-spacing: -0.02em;
+}
+
+.emptyState {
+  margin: 0;
+  color: var(--on-surface-variant);
+}
+
+.loadingStage {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.loadingPill {
+  padding: 14px 24px;
+  border-radius: 999px;
+  font-size: 0.92rem;
+  font-weight: 560;
+  color: #0b3c78;
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-highlight);
+}

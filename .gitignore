@@ -4,6 +4,7 @@ dist/
 coverage/
 *.log
 *.tmp
+*.txt
 .env
 .env.*
 !.env.example

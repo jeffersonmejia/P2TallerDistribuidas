@@ -39,7 +39,7 @@ export async function requestJson(path, options = {}) {
 
   if (path.startsWith('/api/demo/laboratory') && labAuthorization) {
     headers.Authorization = labAuthorization;
-  } else if (isFederatedRoute && bearerToken && !headers.Authorization) {
+  } else if ((isFederatedRoute || path.startsWith('/api/demo/laboratory')) && bearerToken && !headers.Authorization) {
     headers.Authorization = `Bearer ${bearerToken}`;
   }
 
